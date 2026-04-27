@@ -56,12 +56,19 @@ def load_and_preprocess():
 
     df = pd.read_csv(path_to_use)
 
-    sc = StandardScaler()
-    df["Amount"] = sc.fit_transform(df[["Amount"]])
-    df["Time"] = StandardScaler().fit_transform(df[["Time"]])
+    df = pd.read_csv(path_to_use)
 
-    features = [c for c in df.columns if c != "Class"]
-    return df, features, sc
+    target_col = "is_fraud" if "is_fraud" in df.columns else "Class"
+    
+    if "merchant_category" in df.columns:
+        df["merchant_category"] = pd.factorize(df["merchant_category"])[0]
+
+    features = [c for c in df.columns if c not in [target_col, "transaction_id"]]
+
+    sc = StandardScaler()
+    df[features] = sc.fit_transform(df[features])
+
+    return df, features, sc, target_col
 
 
 def train_model():
@@ -69,12 +76,12 @@ def train_model():
     global model, scaler, feature_names, legit_mean, legit_std
     global dataset_stats, shap_explainer, df_fraud_samples, df_legit_samples
 
-    df, features, sc = load_and_preprocess()
+    df, features, sc, target_col = load_and_preprocess()
     feature_names = features
     scaler = sc
 
     X = df[features].values
-    y = df["Class"].values
+    y = df[target_col].values
 
     # Compute legitimate transaction statistics (for adversarial sim + SHAP explanations)
     legit_mask = y == 0

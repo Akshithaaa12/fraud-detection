@@ -7,7 +7,7 @@ import os
 import sys
 import traceback
 from contextlib import asynccontextmanager
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,10 +18,10 @@ from pydantic import BaseModel
 # ---------------------------------------------------------------------------
 
 class TransactionInput(BaseModel):
-    features: Dict[str, float]
+    features: Dict[str, Any]
 
 class BatchInput(BaseModel):
-    transactions: List[Dict[str, float]]
+    transactions: List[Dict[str, Any]]
 
 # ---------------------------------------------------------------------------
 # App lifecycle — train / load model once on startup
