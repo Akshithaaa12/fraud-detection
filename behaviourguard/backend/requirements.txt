@@ -6,3 +6,8 @@ pandas
 numpy
 joblib
 python-multipart
+
+# Optional — for full EDA profile reports (pipeline/eda.py)
+# ydata-profiling
+optuna
+xgboost

@@ -145,16 +145,42 @@ export default function ManualPredict({ analyzeTransaction, addTransaction, setL
         {result ? (
           <div className="card fade-in" style={{ padding: 0 }}>
             {/* Verdict */}
-            <div className={`verdict ${result.is_fraud ? 'fraud' : 'legit'}`}>
+            <div className={`verdict ${result.prediction === 'FRAUD' || result.is_fraud ? 'fraud' : 'legit'}`}>
               <div className="verdict-label">
-                {result.is_fraud ? '⚠ FRAUD DETECTED' : '✓ LEGITIMATE'}
+                {result.prediction === 'FRAUD' || result.is_fraud ? '⚠ FRAUD DETECTED' : '✓ LEGITIMATE'}
               </div>
-              <div className="verdict-score" style={{ color: result.is_fraud ? 'var(--accent-red)' : 'var(--accent-green)' }}>
-                {(result.anomaly_score * 100).toFixed(1)}%
+              
+              {/* Three Metric Cards */}
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 12, marginTop: 16 }}>
+                {/* Isolation Forest */}
+                <div style={{ background: 'rgba(0,0,0,0.2)', padding: 12, borderRadius: 8, minWidth: 100 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Anomaly Score</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--accent-blue)' }}>
+                    {((result.if_score !== undefined ? result.if_score : result.anomaly_score) * 100).toFixed(1)}%
+                  </div>
+                </div>
+
+                {/* XGBoost */}
+                <div style={{ background: 'rgba(0,0,0,0.2)', padding: 12, borderRadius: 8, minWidth: 100 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Fraud Probability</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--accent-amber)' }}>
+                    {((result.xgb_probability !== undefined ? result.xgb_probability : result.anomaly_score) * 100).toFixed(1)}%
+                  </div>
+                </div>
+
+                {/* Hybrid / Final */}
+                <div style={{ background: 'rgba(0,0,0,0.2)', padding: 12, borderRadius: 8, minWidth: 100 }}>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Final Risk Score</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: result.prediction === 'FRAUD' || result.is_fraud ? 'var(--accent-red)' : 'var(--accent-green)' }}>
+                    {((result.hybrid_score !== undefined ? result.hybrid_score : result.anomaly_score) * 100).toFixed(1)}%
+                  </div>
+                </div>
               </div>
-              <span className={`risk-badge risk-${result.risk_level}`}>
-                {result.risk_level}
-              </span>
+
+              <div style={{ marginTop: 16, fontSize: 13, color: 'var(--text-muted)' }}>
+                Final decision is based on combined model outputs
+              </div>
+
               <div style={{ marginTop: 12, fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                 <Clock size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
                 {result.processing_time_ms}ms processing time

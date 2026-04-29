@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import axios from 'axios'
-import { Shield, Activity, BarChart3, Search, Brain, Swords, AlertTriangle, Wifi, WifiOff } from 'lucide-react'
+import { Shield, Activity, BarChart3, Search, Brain, Swords, AlertTriangle, Wifi, WifiOff, FlaskConical } from 'lucide-react'
 import './index.css'
 
 import LiveMonitor from './components/LiveMonitor'
@@ -8,15 +8,17 @@ import Analytics from './components/Analytics'
 import ManualPredict from './components/ManualPredict'
 import Explainability from './components/Explainability'
 import AdversarialSim from './components/AdversarialSim'
+import PipelineInsights from './components/PipelineInsights'
 
 const API = 'http://localhost:8000'
 
 const TABS = [
-  { key: 'monitor', label: 'Live Monitor', icon: Activity },
-  { key: 'analytics', label: 'Analytics', icon: BarChart3 },
-  { key: 'predict', label: 'Manual Predict', icon: Search },
-  { key: 'explain', label: 'Why Flagged?', icon: Brain, badge: 'UNIQUE' },
-  { key: 'adversarial', label: 'Adversarial Sim', icon: Swords, badge: 'UNIQUE' },
+  { key: 'monitor',   label: 'Live Monitor',     icon: Activity },
+  { key: 'analytics', label: 'Analytics',         icon: BarChart3 },
+  { key: 'predict',   label: 'Manual Predict',    icon: Search },
+  { key: 'explain',   label: 'Why Flagged?',      icon: Brain,         badge: 'UNIQUE' },
+  { key: 'adversarial', label: 'Adversarial Sim', icon: Swords,        badge: 'UNIQUE' },
+  { key: 'pipeline',  label: 'Pipeline Insights', icon: FlaskConical,  badge: 'PHASE 2' },
 ]
 
 /* ---------- demo data generators ---------- */
@@ -41,8 +43,13 @@ function generateDemoResult(features) {
   const amountFactor = features.Amount > 500 ? 0.15 : 0
   let score = Math.min(0.99, Math.max(0.01, (avgExtreme / 5) + amountFactor + (Math.random() * 0.1 - 0.05)))
   score = parseFloat(score.toFixed(4))
-  const isFraud = score >= 0.5
-  const risk = score >= 0.85 ? 'CRITICAL' : score >= 0.7 ? 'HIGH' : score >= 0.5 ? 'MEDIUM' : score >= 0.3 ? 'LOW' : 'NONE'
+  
+  const if_score = Math.max(0.01, score - 0.1 + Math.random() * 0.2)
+  const xgb_score = Math.max(0.01, score + 0.1 - Math.random() * 0.2)
+  const hybrid_score = 0.5 * if_score + 0.5 * xgb_score
+  
+  const isFraud = hybrid_score >= 0.5
+  const risk = hybrid_score >= 0.85 ? 'CRITICAL' : hybrid_score >= 0.7 ? 'HIGH' : hybrid_score >= 0.5 ? 'MEDIUM' : hybrid_score >= 0.3 ? 'LOW' : 'NONE'
 
   const shapFeatures = ['V14', 'V4', 'V12', 'V10', 'V17']
   const shapExplanation = shapFeatures.map((f, i) => {
@@ -60,6 +67,11 @@ function generateDemoResult(features) {
   })
 
   return {
+    if_score: parseFloat(if_score.toFixed(4)),
+    xgb_probability: parseFloat(xgb_score.toFixed(4)),
+    hybrid_score: parseFloat(hybrid_score.toFixed(4)),
+    prediction: isFraud ? 'FRAUD' : 'NORMAL',
+    
     anomaly_score: score,
     is_fraud: isFraud,
     risk_level: risk,
@@ -98,7 +110,7 @@ export default function App() {
   const analyzeTransaction = useCallback(async (features) => {
     if (apiOnline) {
       try {
-        const r = await axios.post(`${API}/analyze`, { features })
+        const r = await axios.post(`${API}/predict`, { features })
         return r.data
       } catch {
         return generateDemoResult(features)
@@ -194,6 +206,9 @@ export default function App() {
         )}
         {tab === 'adversarial' && (
           <AdversarialSim apiOnline={apiOnline} />
+        )}
+        {tab === 'pipeline' && (
+          <PipelineInsights />
         )}
       </div>
     </div>
