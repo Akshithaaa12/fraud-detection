@@ -328,6 +328,7 @@ body {
 .stat-value.red { color: var(--accent-red); }
 .stat-value.green { color: var(--accent-green); }
 .stat-value.amber { color: var(--accent-amber); }
+.stat-value.purple { color: var(--accent-purple); }
 
 /* ========== BUTTONS ========== */
 .btn {
