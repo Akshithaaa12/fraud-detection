@@ -11,6 +11,7 @@ from typing import Dict, List, Optional, Any
 import joblib
 import pandas as pd
 import numpy as np
+import shap
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -54,6 +55,7 @@ async def lifespan(app: FastAPI):
         app.state.if_model = joblib.load(os.path.join(output_dir, "isolation_forest_tuned.pkl"))
         app.state.xgb_model = joblib.load(os.path.join(output_dir, "xgboost_model.pkl"))
         app.state.scaler = joblib.load(os.path.join(output_dir, "scaler.pkl"))
+        app.state.shap_explainer = shap.TreeExplainer(app.state.xgb_model)
         app.state.hybrid_ready = True
         print("[INFO] Hybrid models loaded successfully.")
     except Exception as e:
@@ -113,6 +115,22 @@ def hybrid_decision(if_score, xgb_prob):
     prediction = "FRAUD" if final_score > 0.5 else "NORMAL"
     return float(final_score), prediction
 
+def generate_shap_explanation(explainer, input_data, feature_names):
+    # Compute SHAP values
+    shap_values = explainer(input_data)
+    
+    # Extract feature contributions
+    sv = shap_values.values[0]
+    
+    # Create list of {"feature": ..., "impact": ...}
+    explanations = [{"feature": str(f), "impact": float(v)} for f, v in zip(feature_names, sv)]
+    
+    # Sort features by absolute SHAP value (descending)
+    explanations.sort(key=lambda x: abs(x["impact"]), reverse=True)
+    
+    # Select top 5 most important features
+    return explanations[:5]
+
 @app.post("/predict")
 def predict(tx: TransactionInput):
     if not getattr(app.state, "hybrid_ready", False):
@@ -131,10 +149,22 @@ def predict(tx: TransactionInput):
     
     for col in expected_cols:
         if col not in df.columns:
-            if col == 'TransactionAmt' and 'Amount' in df.columns:
-                df[col] = df['Amount']
-            else:
-                df[col] = 0.0
+            # Case-insensitive check
+            found = False
+            for c in df.columns:
+                if c.lower() == col.lower():
+                    df[col] = df[c]
+                    found = True
+                    break
+            
+            if not found:
+                # Synonym mapping
+                if col in ['TransactionAmt', 'amount'] and 'Amount' in df.columns:
+                    df[col] = df['Amount']
+                elif col in ['TransactionDT', 'time', 'transaction_hour'] and 'Time' in df.columns:
+                    df[col] = df['Time']
+                else:
+                    df[col] = 0.0
                 
     X = df[expected_cols]
     
@@ -146,23 +176,32 @@ def predict(tx: TransactionInput):
     xgb_prob = compute_xgb_prob(app.state.xgb_model, X_scaled)
     final_score, prediction = hybrid_decision(if_score, xgb_prob)
     
-    # 5. Add Logging
+    # 5. Generate SHAP explanation if FRAUD
+    explanation = []
+    if prediction == "FRAUD":
+        explanation = generate_shap_explanation(
+            app.state.shap_explainer, 
+            X_scaled, 
+            expected_cols
+        )
+    
+    # 6. Add Logging
     print(f"[PREDICT] Received TX. IF: {if_score:.4f} | XGB: {xgb_prob:.4f} | Hybrid: {final_score:.4f} => {prediction}")
     
     elapsed = (time.time() - start_time) * 1000
     
-    # 6. Return structured response
+    # 7. Return structured response
     return {
         "if_score": if_score,
         "xgb_probability": xgb_prob,
         "hybrid_score": final_score,
         "prediction": prediction,
+        "explanation": explanation,
         
         # Legacy fields for backward compatibility with older UI components
         "anomaly_score": final_score,
         "is_fraud": prediction == "FRAUD",
         "risk_level": "CRITICAL" if prediction == "FRAUD" else "NONE",
-        "shap_explanation": [],
         "rules_triggered": ["Hybrid model triggered due to high anomaly and probability score."] if prediction == "FRAUD" else ["Transaction normal"],
         "recommendations": ["Block transaction", "Review account"] if prediction == "FRAUD" else ["Approve transaction"],
         "processing_time_ms": round(elapsed, 2)
@@ -173,7 +212,21 @@ def health():
     return {
         "status": "healthy",
         "model_ready": getattr(app.state, "model_ready", False),
+        "hybrid_ready": getattr(app.state, "hybrid_ready", False),
     }
+
+@app.get("/features")
+def get_features():
+    """Return the list of features expected by the active model."""
+    if getattr(app.state, "hybrid_ready", False):
+        return {"features": list(app.state.scaler.feature_names_in_)}
+    
+    # Fallback to model.py features if hybrid not ready
+    from model import feature_names
+    if feature_names:
+        return {"features": feature_names}
+    
+    return {"features": []}
 
 
 @app.post("/analyze")
@@ -213,9 +266,38 @@ def stats():
 
 @app.get("/random-sample")
 def random_sample(fraud: bool = True):
+    # Try to get from Phase 3 output first
+    output_dir = os.path.join(os.path.dirname(__file__), "output")
+    ieee_path = os.path.join(output_dir, "ieee_cis_cleaned.csv")
+    
+    if os.path.exists(ieee_path):
+        try:
+            df = pd.read_csv(ieee_path)
+            target = "isFraud"
+            subset = df[df[target] == (1 if fraud else 0)]
+            if not subset.empty:
+                row = subset.sample(1).iloc[0]
+                # Return only the features the model expects, but map to UI names
+                res = {}
+                for k in row.index:
+                    if k == 'TransactionAmt':
+                        res['Amount'] = float(row[k])
+                    elif k == 'TransactionDT':
+                        res['Time'] = float(row[k])
+                    elif k.startswith('V'):
+                        # Include V features that the UI might use (V1-V28)
+                        res[k] = float(row[k])
+                    else:
+                        # Keep original names for other features
+                        res[k] = float(row[k])
+                return {"features": res}
+        except Exception as e:
+            print(f"[WARN] Failed to get sample from IEEE-CIS data: {e}")
+
+    # Fallback to raw sample from model.py implementation
     _require_model()
-    from model import get_random_sample
-    sample = get_random_sample(fraud=fraud)
+    from model import get_raw_random_sample
+    sample = get_raw_random_sample(fraud=fraud)
     if sample is None:
         raise HTTPException(status_code=500, detail="No samples available.")
     return {"features": sample}
@@ -319,3 +401,8 @@ def pipeline_stats():
         )
 
     return {"datasets": datasets_out}
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
+

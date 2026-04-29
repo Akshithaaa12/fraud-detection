@@ -56,8 +56,6 @@ def load_and_preprocess():
 
     df = pd.read_csv(path_to_use)
 
-    df = pd.read_csv(path_to_use)
-
     target_col = "is_fraud" if "is_fraud" in df.columns else "Class"
     
     if "merchant_category" in df.columns:
@@ -363,7 +361,7 @@ def simulate_adversarial_fraudster():
 
 
 def get_random_sample(fraud: bool = True):
-    """Return a random fraud or legitimate sample as a dict."""
+    """Return a random fraud or legitimate sample as a dict (scaled values)."""
     if fraud and df_fraud_samples is not None and len(df_fraud_samples) > 0:
         row = df_fraud_samples.sample(1).iloc[0]
     elif not fraud and df_legit_samples is not None and len(df_legit_samples) > 0:
@@ -371,6 +369,48 @@ def get_random_sample(fraud: bool = True):
     else:
         return None
     return {f: float(row[f]) for f in feature_names}
+
+def get_raw_random_sample(fraud: bool = True):
+    """Return a random fraud or legitimate raw sample (unscaled) as a dict.
+    Reads the original dataset CSV without scaling.
+    """
+    path = get_actual_data_path()
+    if not os.path.exists(path):
+        return None
+    df_raw = pd.read_csv(path)
+    target_col = "is_fraud" if "is_fraud" in df_raw.columns else "Class"
+    if target_col not in df_raw.columns:
+        target_col = df_raw.columns[-1]
+    subset = df_raw[df_raw[target_col] == (1 if fraud else 0)]
+    if subset.empty:
+        return None
+    row = subset.sample(1).iloc[0]
+    
+    # Base features
+    res = {}
+    for f in feature_names:
+        if f in row.index:
+            try:
+                res[f] = float(row[f])
+            except (ValueError, TypeError):
+                # If it's a string (categorical), we can't easily map it here without the original factorization mapping.
+                # For now, we'll just skip it or set to 0, as the UI mainly cares about Amount/Time/V-features.
+                res[f] = 0.0
+    
+    # UI Mapping - ensure Amount and Time are present for the frontend
+    if 'amount' in row.index:
+        res['Amount'] = float(row['amount'])
+    elif 'TransactionAmt' in row.index:
+        res['Amount'] = float(row['TransactionAmt'])
+        
+    if 'transaction_hour' in row.index:
+        res['Time'] = float(row['transaction_hour'])
+    elif 'TransactionDT' in row.index:
+        res['Time'] = float(row['TransactionDT'])
+    elif 'time' in row.index:
+        res['Time'] = float(row['time'])
+        
+    return res
 
 
 def get_stats():

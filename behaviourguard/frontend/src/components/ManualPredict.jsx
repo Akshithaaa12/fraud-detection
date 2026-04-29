@@ -26,6 +26,7 @@ export default function ManualPredict({ analyzeTransaction, addTransaction, setL
   const [vFeatures, setVFeatures] = useState('')
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [fullFeatures, setFullFeatures] = useState({})
 
   const fillSample = useCallback(async (fraud) => {
     let features
@@ -40,20 +41,21 @@ export default function ManualPredict({ analyzeTransaction, addTransaction, setL
       features = randomFeatures(fraud)
     }
 
-    setAmount(parseFloat((features.Amount || 0).toFixed(2)))
-    setTime(parseFloat((features.Time || 0).toFixed(0)))
+    setAmount(parseFloat((features.Amount || features.amount || features.TransactionAmt || 0).toFixed(2)))
+    setTime(parseFloat((features.Time || features.time || features.TransactionDT || features.transaction_hour || 0).toFixed(0)))
 
     const vVals = Array.from({ length: 28 }, (_, i) =>
       (features[`V${i + 1}`] || 0).toFixed(4)
     ).join(', ')
     setVFeatures(vVals)
+    setFullFeatures(features)
   }, [apiOnline])
 
   const runAnalysis = useCallback(async () => {
     setLoading(true)
     try {
       const vArr = vFeatures.split(',').map(v => parseFloat(v.trim()) || 0)
-      const features = { Amount: amount, Time: time }
+      const features = { ...fullFeatures, Amount: amount, Time: time }
       for (let i = 0; i < 28; i++) {
         features[`V${i + 1}`] = vArr[i] || 0
       }
