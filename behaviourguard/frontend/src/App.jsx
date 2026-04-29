@@ -52,17 +52,11 @@ function generateDemoResult(features) {
   const risk = hybrid_score >= 0.85 ? 'CRITICAL' : hybrid_score >= 0.7 ? 'HIGH' : hybrid_score >= 0.5 ? 'MEDIUM' : hybrid_score >= 0.3 ? 'LOW' : 'NONE'
 
   const shapFeatures = ['V14', 'V4', 'V12', 'V10', 'V17']
-  const shapExplanation = shapFeatures.map((f, i) => {
+  const explanation = shapFeatures.map((f, i) => {
     const sv = parseFloat(((Math.random() - 0.5) * 0.5 * (isFraud ? -1 : 1) * (5 - i) / 5).toFixed(4))
-    const fv = features[f] || 0
-    const z = parseFloat((fv / (1 + Math.random())).toFixed(1))
     return {
       feature: f,
-      shap_value: sv,
-      feature_value: fv,
-      direction: sv < 0 ? 'increases suspicion' : 'decreases suspicion',
-      z_score: z,
-      explanation: `${f} = ${fv.toFixed(2)} — This is ${Math.abs(z).toFixed(1)} standard deviations ${z > 0 ? 'above' : 'below'} the normal mean, ${Math.abs(sv) > 0.15 ? 'strongly' : 'moderately'} associated with ${sv < 0 ? 'fraudulent' : 'legitimate'} transactions`,
+      impact: sv
     }
   })
 
@@ -75,7 +69,7 @@ function generateDemoResult(features) {
     anomaly_score: score,
     is_fraud: isFraud,
     risk_level: risk,
-    shap_explanation: shapExplanation,
+    explanation: explanation,
     rules_triggered: isFraud
       ? ['Multiple features deviate significantly from normal', 'Unusual transaction amount pattern', 'Anomaly score exceeds threshold']
       : ['All features within normal range'],
